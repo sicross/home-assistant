@@ -1,11 +1,16 @@
 blueprint:
-  name: Candeo SR5BR - Sonos Spotify Control (Enhanced) v6
+  name: Candeo SR5BR - Sonos Spotify Control (Enhanced) v7
   description: |
     Control Spotify playback on Sonos using the Candeo C-ZB-SR5BR scene remote.
     - Buttons 1-4: Play specific Spotify playlists (with shuffle enabled)
     - Centre button (single): Play/Pause
     - Centre button (double): Skip to next track
     - Rotary dial: Volume up/down
+
+    v7: accepts both ZHA event formats - the original one (command "press" +
+    args.button, "started_rotating" + args.device_rotated) and the one sent since
+    HA 2026.12 (e.g. "button_1_click", "centre_button_double_click",
+    "started_rotating_right").
   domain: automation
   input:
     remote:
@@ -80,13 +85,19 @@ action:
       pl3: !input playlist_3
       pl4: !input playlist_4
       command: "{{ trigger.event.data.command | default('') }}"
-      button: "{{ trigger.event.data.args.button | default('') if trigger.event.data.args is defined else '' }}"
-      direction: "{{ trigger.event.data.args.device_rotated | default('') if trigger.event.data.args is defined else '' }}"
+      # Normalise both event formats to one key, e.g. button_1_press,
+      # button_centre_double, started_rotating_right
+      key: >-
+        {% set a = trigger.event.data.args if trigger.event.data.args is mapping else {} %}
+        {% set c = command %}
+        {% if a.button is defined %}{% set c = a.button ~ '_' ~ c %}{% endif %}
+        {% if a.device_rotated is defined %}{% set c = c ~ '_' ~ a.device_rotated %}{% endif %}
+        {{ c | replace('centre_button', 'button_centre') | replace('double_click', 'double') | replace('_click', '_press') }}
 
   - choose:
       # Button 1
       - conditions:
-          - "{{ command == 'press' and button == 'button_1' and pl1 != '' }}"
+          - "{{ key == 'button_1_press' and pl1 != '' }}"
         sequence:
           - action: media_player.shuffle_set
             target:
@@ -102,7 +113,7 @@ action:
 
       # Button 2
       - conditions:
-          - "{{ command == 'press' and button == 'button_2' and pl2 != '' }}"
+          - "{{ key == 'button_2_press' and pl2 != '' }}"
         sequence:
           - action: media_player.shuffle_set
             target:
@@ -118,7 +129,7 @@ action:
 
       # Button 3
       - conditions:
-          - "{{ command == 'press' and button == 'button_3' and pl3 != '' }}"
+          - "{{ key == 'button_3_press' and pl3 != '' }}"
         sequence:
           - action: media_player.shuffle_set
             target:
@@ -134,7 +145,7 @@ action:
 
       # Button 4
       - conditions:
-          - "{{ command == 'press' and button == 'button_4' and pl4 != '' }}"
+          - "{{ key == 'button_4_press' and pl4 != '' }}"
         sequence:
           - action: media_player.shuffle_set
             target:
@@ -150,7 +161,7 @@ action:
 
       # Centre button single press - Play/Pause
       - conditions:
-          - "{{ command == 'press' and button == 'button_centre' }}"
+          - "{{ key == 'button_centre_press' }}"
         sequence:
           - action: media_player.media_play_pause
             target:
@@ -158,7 +169,7 @@ action:
 
       # Centre button double press - Skip to next track
       - conditions:
-          - "{{ command == 'double' and button == 'button_centre' }}"
+          - "{{ key == 'button_centre_double' }}"
         sequence:
           - action: media_player.media_next_track
             target:
@@ -166,7 +177,7 @@ action:
 
       # Dial right - Volume Up
       - conditions:
-          - "{{ command in ['started_rotating', 'continued_rotating'] and direction == 'right' }}"
+          - "{{ key in ['started_rotating_right', 'continued_rotating_right'] }}"
         sequence:
           - action: media_player.volume_set
             target:
@@ -179,7 +190,7 @@ action:
 
       # Dial left - Volume Down
       - conditions:
-          - "{{ command in ['started_rotating', 'continued_rotating'] and direction == 'left' }}"
+          - "{{ key in ['started_rotating_left', 'continued_rotating_left'] }}"
         sequence:
           - action: media_player.volume_set
             target:
