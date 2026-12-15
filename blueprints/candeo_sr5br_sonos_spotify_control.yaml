@@ -1,16 +1,19 @@
 blueprint:
-  name: Candeo SR5BR - Sonos Spotify Control (Enhanced) v7
+  name: Candeo SR5BR - Sonos Spotify Control (Enhanced) v8
   description: |
     Control Spotify playback on Sonos using the Candeo C-ZB-SR5BR scene remote.
     - Buttons 1-4: Play specific Spotify playlists (with shuffle enabled)
     - Centre button (single): Play/Pause
     - Centre button (double): Skip to next track
-    - Rotary dial: Volume up/down
+    - Rotary dial: Volume up/down for every speaker grouped with the chosen Sonos,
+      each by the same step so their relative levels are kept
 
     v7: accepts both ZHA event formats - the original one (command "press" +
     args.button, "started_rotating" + args.device_rotated) and the one sent since
     HA 2026.12 (e.g. "button_1_click", "centre_button_double_click",
     "started_rotating_right").
+
+    v8: the dial adjusts every speaker in the Sonos group, not just the chosen one.
   domain: automation
   input:
     remote:
@@ -85,6 +88,8 @@ action:
       pl3: !input playlist_3
       pl4: !input playlist_4
       command: "{{ trigger.event.data.command | default('') }}"
+      # The chosen speaker plus anything grouped with it
+      speakers: "{{ state_attr(sonos, 'group_members') or [sonos] }}"
       # Normalise both event formats to one key, e.g. button_1_press,
       # button_centre_double, started_rotating_right
       key: >-
@@ -175,28 +180,34 @@ action:
             target:
               entity_id: "{{ sonos }}"
 
-      # Dial right - Volume Up
+      # Dial right - Volume Up (whole group)
       - conditions:
           - "{{ key in ['started_rotating_right', 'continued_rotating_right'] }}"
         sequence:
-          - action: media_player.volume_set
-            target:
-              entity_id: "{{ sonos }}"
-            data:
-              volume_level: >
-                {% set current = state_attr(sonos, 'volume_level') | float(0) %}
-                {% set new_vol = current + (vol_step / 100) %}
-                {{ [new_vol, 1.0] | min }}
+          - repeat:
+              for_each: "{{ speakers }}"
+              sequence:
+                - action: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: >
+                      {% set current = state_attr(repeat.item, 'volume_level') | float(0) %}
+                      {% set new_vol = current + (vol_step / 100) %}
+                      {{ [new_vol, 1.0] | min }}
 
-      # Dial left - Volume Down
+      # Dial left - Volume Down (whole group)
       - conditions:
           - "{{ key in ['started_rotating_left', 'continued_rotating_left'] }}"
         sequence:
-          - action: media_player.volume_set
-            target:
-              entity_id: "{{ sonos }}"
-            data:
-              volume_level: >
-                {% set current = state_attr(sonos, 'volume_level') | float(0) %}
-                {% set new_vol = current - (vol_step / 100) %}
-                {{ [new_vol, 0.0] | max }}
+          - repeat:
+              for_each: "{{ speakers }}"
+              sequence:
+                - action: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: >
+                      {% set current = state_attr(repeat.item, 'volume_level') | float(0) %}
+                      {% set new_vol = current - (vol_step / 100) %}
+                      {{ [new_vol, 0.0] | max }}
